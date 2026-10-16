@@ -20,6 +20,13 @@ class ChannelSpec:
 
 LAYOUT: tuple[tuple[str, str, tuple[ChannelSpec, ...]], ...] = (
     (
+        "ВЕРИФИКАЦИЯ",
+        "verification",
+        (
+            ChannelSpec("🔓・получение-доступа", "text"),
+        ),
+    ),
+    (
         "НОВОСТИ И ИНФОРМАЦИЯ",
         "info",
         (
@@ -105,11 +112,11 @@ def _overwrites(
     readonly: bool = False,
 ) -> dict[discord.abc.Snowflake, discord.PermissionOverwrite]:
     roles = _configured_roles(guild)
-    everyone = discord.PermissionOverwrite(view_channel=access in {"public", "info"}, send_messages=False)
+    everyone = discord.PermissionOverwrite(view_channel=access in {"public", "info", "verification"}, send_messages=False)
     overwrites: dict[discord.abc.Snowflake, discord.PermissionOverwrite] = {guild.default_role: everyone}
 
     unverified = roles.get("unverified")
-    if unverified:
+    if unverified and access != "verification":
         overwrites[unverified] = discord.PermissionOverwrite(view_channel=False)
 
     moderation_keys = tuple(MODERATION_ROLE_IDS.get(guild.id, {}))
@@ -128,6 +135,18 @@ def _overwrites(
     elif access == "info":
         allowed = [roles.get("verified"), roles.get("user"), *(roles.get(key) for key in moderation_keys)]
         write_keys = set(news_writer_keys)
+    elif access == "verification":
+        # Verification gate: visible to everyone (including unverified),
+        # read-only for regular members, hidden from verified/user roles.
+        overwrites[guild.default_role] = discord.PermissionOverwrite(view_channel=True, send_messages=False, read_message_history=True)
+        if unverified is not None:
+            overwrites[unverified] = discord.PermissionOverwrite(view_channel=True, send_messages=False, read_message_history=True)
+        for key in ("verified", "user"):
+            role = roles.get(key)
+            if role is not None:
+                overwrites[role] = discord.PermissionOverwrite(view_channel=False)
+        allowed = [roles.get(key) for key in moderation_keys]
+        write_keys = set(moderation_keys)
     elif access == "leadership":
         allowed = [roles.get(key) for key in leadership_keys]
         write_keys = set(leadership_keys)
@@ -274,7 +293,7 @@ async def ensure_server_structure(bot) -> None:
                         reason="Synchronize server layout permissions",
                     )
                     unverified = _configured_roles(guild).get("unverified")
-                    if unverified is not None:
+                    if unverified is not None and access != "verification":
                         await channel.set_permissions(
                             unverified,
                             view_channel=False,
