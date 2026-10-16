@@ -20,23 +20,14 @@ class ChannelSpec:
 
 LAYOUT: tuple[tuple[str, str, tuple[ChannelSpec, ...]], ...] = (
     (
-        "МОДЕРАТОРЫ ДИСКОРДА",
-        "moderation",
+        "НОВОСТИ И ИНФОРМАЦИЯ",
+        "info",
         (
-            ChannelSpec("🔱・Руководство", "voice"),
-            ChannelSpec("🔱・Главные модеры", "voice"),
-            ChannelSpec("⚡・Старшие модеры", "voice", count=2),
-            ChannelSpec("👾・Общая комната", "voice", count=2),
-            ChannelSpec("🌞・Общее собрание", "voice"),
-        ),
-    ),
-    (
-        "РУКОВОДСТВО СЕРВЕРА",
-        "leadership",
-        (
-            ChannelSpec("🔱・Команда проекта", "text"),
-            ChannelSpec("👾・Общая комната", "voice", count=2),
-            ChannelSpec("🌞・Общее собрание", "voice"),
+            ChannelSpec("🏠・приветствие", "text", readonly=True),
+            ChannelSpec("📖・правила", "text", readonly=True),
+            ChannelSpec("📢・новости", "text", readonly=True),
+            ChannelSpec("💎・дискорды", "text", readonly=True),
+            ChannelSpec("📜・информация", "text", readonly=True),
         ),
     ),
     (
@@ -52,14 +43,23 @@ LAYOUT: tuple[tuple[str, str, tuple[ChannelSpec, ...]], ...] = (
         ),
     ),
     (
-        "НОВОСТИ И ИНФОРМАЦИЯ",
-        "info",
+        "РУКОВОДСТВО СЕРВЕРА",
+        "leadership",
         (
-            ChannelSpec("🏠・приветствие", "text", readonly=True),
-            ChannelSpec("📖・правила", "text", readonly=True),
-            ChannelSpec("📢・новости", "text", readonly=True),
-            ChannelSpec("💎・дискорды", "text", readonly=True),
-            ChannelSpec("📜・информация", "text", readonly=True),
+            ChannelSpec("🔱・Команда проекта", "text"),
+            ChannelSpec("👾・Общая комната", "voice", count=2),
+            ChannelSpec("🌞・Общее собрание", "voice"),
+        ),
+    ),
+    (
+        "МОДЕРАТОРЫ ДИСКОРДА",
+        "moderation",
+        (
+            ChannelSpec("🔱・Руководство", "voice"),
+            ChannelSpec("🔱・Главные модеры", "voice"),
+            ChannelSpec("⚡・Старшие модеры", "voice", count=2),
+            ChannelSpec("👾・Общая комната", "voice", count=2),
+            ChannelSpec("🌞・Общее собрание", "voice"),
         ),
     ),
 )
@@ -168,8 +168,58 @@ async def _sync_category_positions(guild: discord.Guild) -> None:
             await category.edit(position=position, reason="Synchronize category order")
 
 
+def _protected_channel_ids(guild: discord.Guild) -> set[int]:
+    """Channels that must survive pruning (logs and pinned legacy channels)."""
+    from bot.config.channels import LOG_CHANNEL_IDS
+
+    protected = set(FIXED_CHANNEL_IDS.get(guild.id, {}).values())
+    protected |= set(LOG_CHANNEL_IDS.get(guild.id, {}).values())
+    return protected
+
+
+async def _prune_unmanaged(guild: discord.Guild) -> None:
+    """Delete channels and categories that are not part of LAYOUT.
+
+    Inside managed categories only channels matching a spec (name + kind,
+    up to its count) survive. Categories outside LAYOUT are removed together
+    with their channels unless they contain a protected channel.
+    """
+    protected = _protected_channel_ids(guild)
+    managed = {name: specs for name, _, specs in LAYOUT}
+
+    for category in list(guild.categories):
+        if category.name in managed:
+            quotas: dict[tuple[str, str], int] = {}
+            for spec in managed[category.name]:
+                key = (_discord_name(spec.name), spec.kind)
+                quotas[key] = quotas.get(key, 0) + spec.count
+            seen: dict[tuple[str, str], int] = {}
+            for channel in list(category.channels):
+                if isinstance(channel, discord.TextChannel):
+                    kind = "text"
+                elif isinstance(channel, discord.VoiceChannel):
+                    kind = "voice"
+                else:
+                    continue
+                matched = next(
+                    (key for key in quotas if key[1] == kind and channel.name == key[0]),
+                    None,
+                )
+                if matched is None or seen.get(matched, 0) >= quotas[matched]:
+                    if channel.id not in protected:
+                        await channel.delete(reason="Remove channel outside server layout")
+                else:
+                    seen[matched] = seen.get(matched, 0) + 1
+        else:
+            if any(channel.id in protected for channel in category.channels):
+                continue
+            for channel in list(category.channels):
+                await channel.delete(reason="Remove channel outside server layout")
+            await category.delete(reason="Remove category outside server layout")
+
+
 async def ensure_server_structure(bot) -> None:
-    """Create the requested layout without deleting user-created channels."""
+    """Create the requested layout without keeping channels outside LAYOUT."""
     if getattr(bot, "_server_structure_setup_done", False):
         return
     bot._server_structure_setup_done = True
@@ -228,6 +278,7 @@ async def ensure_server_structure(bot) -> None:
                             speak=False,
                             reason="Hide server channels from unverified members",
                         )
+        await _prune_unmanaged(guild)
         await _sync_category_positions(guild)
 
 
