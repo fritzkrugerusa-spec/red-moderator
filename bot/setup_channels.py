@@ -5,14 +5,14 @@ from __future__ import annotations
 from bot.config.channels import LOG_CHANNEL_IDS
 
 LOG_CHANNEL_NAMES = {
-    "warn": "logs-warn",
-    "mute": "logs-mute",
-    "unmute": "logs-unmute",
-    "ban": "logs-ban",
-    "unban": "logs-unban",
-    "user": "logs-user",
-    "clear": "logs-clear",
-    "technical": "logs-technical",
+    "warn": "📑 ・выданные-преупреждении",
+    "mute": "📑 ・выданные-муты",
+    "unmute": "📑 ・выданные-размуты",
+    "ban": "📑 ・выданные-блокировки",
+    "unban": "l📑 ・выданные-разблокировки",
+    "user": "📑 ・использованные-информации",
+    "clear": "📑 ・очистки-чата",
+    "technical": "📑 ・технические-логи",
 }
 
 
