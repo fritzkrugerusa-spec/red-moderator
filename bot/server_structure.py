@@ -20,15 +20,14 @@ class ChannelSpec:
 
 LAYOUT: tuple[tuple[str, str, tuple[ChannelSpec, ...]], ...] = (
     (
-        "ОБЩИЙ РАЗДЕЛ",
-        "public",
+        "МОДЕРАТОРЫ ДИСКОРДА",
+        "moderation",
         (
-            ChannelSpec("💬・общение", "text"),
-            ChannelSpec("🌸・команды", "text"),
-            ChannelSpec("💅・селфи", "text"),
-            ChannelSpec("🎮・Игровая комната", "voice", count=2),
-            ChannelSpec("🎙️・Трибуна", "voice"),
-            ChannelSpec("🌙・Комната для сна", "voice"),
+            ChannelSpec("🔱・Руководство", "voice"),
+            ChannelSpec("🔱・Главные модеры", "voice"),
+            ChannelSpec("⚡・Старшие модеры", "voice", count=2),
+            ChannelSpec("👾・Общая комната", "voice", count=2),
+            ChannelSpec("🌞・Общее собрание", "voice"),
         ),
     ),
     (
@@ -41,14 +40,15 @@ LAYOUT: tuple[tuple[str, str, tuple[ChannelSpec, ...]], ...] = (
         ),
     ),
     (
-        "МОДЕРАТОРЫ ДИСКОРДА",
-        "moderation",
+        "ОБЩИЙ РАЗДЕЛ",
+        "public",
         (
-            ChannelSpec("🔱・Руководство", "voice"),
-            ChannelSpec("🔱・Главные модеры", "voice"),
-            ChannelSpec("⚡・Старшие модеры", "voice", count=2),
-            ChannelSpec("👾・Общая комната", "voice", count=2),
-            ChannelSpec("🌞・Общее собрание", "voice"),
+            ChannelSpec("💬・общение", "text"),
+            ChannelSpec("🌸・команды", "text"),
+            ChannelSpec("💅・селфи", "text"),
+            ChannelSpec("🎮・Игровая комната", "voice", count=2),
+            ChannelSpec("🎙️・Трибуна", "voice"),
+            ChannelSpec("🌙・Комната для сна", "voice"),
         ),
     ),
     (
@@ -158,6 +158,16 @@ async def _get_or_create_category(guild: discord.Guild, name: str, access: str) 
     return category
 
 
+async def _sync_category_positions(guild: discord.Guild) -> None:
+    """Enforce the LAYOUT ordering on existing categories (Discord keeps channels
+    grouped, so moving a category shifts its channels together)."""
+    positions = {name: index for index, (name, _, _) in enumerate(LAYOUT)}
+    for name, position in positions.items():
+        category = discord.utils.get(guild.categories, name=name)
+        if category is not None and category.position != position:
+            await category.edit(position=position, reason="Synchronize category order")
+
+
 async def ensure_server_structure(bot) -> None:
     """Create the requested layout without deleting user-created channels."""
     if getattr(bot, "_server_structure_setup_done", False):
@@ -218,6 +228,7 @@ async def ensure_server_structure(bot) -> None:
                             speak=False,
                             reason="Hide server channels from unverified members",
                         )
+        await _sync_category_positions(guild)
 
 
 async def ensure_log_permissions(bot) -> None:
