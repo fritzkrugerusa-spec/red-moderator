@@ -116,7 +116,12 @@ def main() -> None:
         """Provision a server immediately when the bot is invited to it."""
         reset_provisioning_state()
         await provision_all_guilds()
-        print(f"Настроен новый сервер: {guild.name} ({guild.id})")
+        
+        # Автоматическая синхронизация команд и приложений для нового сервера
+        bot.tree.copy_global_to(guild=guild)
+        await bot.tree.sync(guild=guild)
+        
+        print(f"Настроен новый сервер и синхронизированы команды: {guild.name} ({guild.id})")
 
     @bot.event
     async def on_member_join(member: discord.Member):
