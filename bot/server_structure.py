@@ -191,7 +191,7 @@ async def _prune_unmanaged(guild: discord.Guild) -> None:
         if category.name in managed:
             quotas: dict[tuple[str, str], int] = {}
             for spec in managed[category.name]:
-                key = (_discord_name(spec.name), spec.kind)
+                key = (spec.name, spec.kind)
                 quotas[key] = quotas.get(key, 0) + spec.count
             seen: dict[tuple[str, str], int] = {}
             for channel in list(category.channels):
@@ -202,7 +202,12 @@ async def _prune_unmanaged(guild: discord.Guild) -> None:
                 else:
                     continue
                 matched = next(
-                    (key for key in quotas if key[1] == kind and channel.name == key[0]),
+                    (
+                        key
+                        for key in quotas
+                        if key[1] == kind
+                        and channel.name in {key[0], _discord_name(key[0])}
+                    ),
                     None,
                 )
                 if matched is None or seen.get(matched, 0) >= quotas[matched]:
