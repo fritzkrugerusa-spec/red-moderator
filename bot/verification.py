@@ -11,7 +11,8 @@ RED = 0xFF0000
 UNVERIFIED_NAME = "Неверифицирован"
 VERIFIED_NAME = "Верифицирован"
 USER_NAME = "Пользователь"
-CHANNEL_NAME = "получение-доступа"
+CHANNEL_NAME = "🔓・получение-доступа"
+CATEGORY_NAME = "ВЕРИФИКАЦИЯ"
 
 
 def _red_embed(title: str, description: str) -> discord.Embed:
@@ -54,25 +55,24 @@ async def _ensure_roles(guild: discord.Guild) -> tuple[discord.Role, discord.Rol
 
 
 async def ensure_verification_setup(bot) -> None:
+    """Roles, permissions and the verification message.
+
+    The category and channel themselves are provisioned by
+    bot.server_structure.ensure_server_structure, which must run first.
+    """
     if getattr(bot, "_verification_setup_started", False):
         return
     bot._verification_setup_started = True
     for guild in bot.guilds:
         unverified, verified, user_role = await _ensure_roles(guild)
-        category = discord.utils.get(guild.categories, name="ВЕРИФИКАЦИЯ")
-        if category is None:
-            category = await guild.create_category("ВЕРИФИКАЦИЯ", reason="Verification setup")
         channel = discord.utils.get(guild.text_channels, name=CHANNEL_NAME)
-        legacy_channel = discord.utils.get(guild.text_channels, name="пройдите-верификацию")
-        if channel is None and legacy_channel is not None:
-            await legacy_channel.edit(name=CHANNEL_NAME, reason="Update verification channel name")
-            channel = legacy_channel
         if channel is None:
-            channel = await guild.create_text_channel(CHANNEL_NAME, category=category, reason="Verification setup")
-        elif channel.category_id != category.id:
-            await channel.edit(category=category, reason="Move verification channel into verification category")
+            # server_structure hasn't created it yet — skip this guild for now
+            continue
         VERIFICATION_CHANNEL_IDS[guild.id] = channel.id
 
+        # Re-assert channel-level permissions (server_structure already sets
+        # the same overwrites; this covers legacy/existing channels).
         everyone = guild.default_role
         bot_member = guild.me
         await channel.set_permissions(everyone, view_channel=True, send_messages=False, read_message_history=True)
@@ -82,10 +82,10 @@ async def ensure_verification_setup(bot) -> None:
         if bot_member is not None:
             await channel.set_permissions(bot_member, view_channel=True, send_messages=True, read_message_history=True)
 
+        # Hide everything else from unverified members (category-level deny
+        # from server_structure propagates, but re-assert on top-level channels).
         for guild_channel in guild.channels:
-            if guild_channel.id == channel.id or (
-                isinstance(guild_channel, discord.CategoryChannel) and guild_channel.name == "ВЕРИФИКАЦИЯ"
-            ):
+            if guild_channel.id == channel.id or guild_channel.category_id is not None:
                 continue
             await guild_channel.set_permissions(
                 unverified,
